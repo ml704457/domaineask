@@ -1,0 +1,159 @@
+🎯 Objet
+
+secteur.py interroge WhoisXML Brand Alert API v2 pour récupérer la liste des noms de domaine contenant un mot-clé (ex. abricot, finance, tétard).
+En option, il enrichit chaque domaine via Whois API pour extraire l’organisation propriétaire et l’ajouter dans le CSV.
+
+Sortie garantie : un CSV est toujours produit, même vide (pipeline déterministe).
+
+🧰 Prérequis
+
+Python 3.9+
+
+Une clé API WhoisXML (credit/plan actif)
+
+Dépendances Python :
+
+pip install requests pandas tldextract
+
+🔑 Configuration de la clé API
+
+Le script lit la clé dans la variable d’environnement WHOISXMLAPI_KEY.
+
+macOS / Linux (bash)
+export WHOISXMLAPI_KEY="ta_cle_api"
+
+Windows PowerShell
+$env:WHOISXMLAPI_KEY = "ta_cle_api"
+# (optionnel, persistant pour l'utilisateur)
+[System.Environment]::SetEnvironmentVariable("WHOISXMLAPI_KEY","ta_cle_api","User")
+
+
+💡 Sécurité : évite de versionner ta clé (ne la mets pas en clair dans les sources).
+
+▶️ Utilisation
+
+Depuis la racine du projet (où se trouve modules/secteur.py) :
+
+python modules/secteur.py "<mot_cle>" <chemin_sortie.csv> [options]
+
+Exemples
+# 1) Basique : export CSV des domaines contenant "finance"
+python modules/secteur.py "finance" out_finance.csv
+
+# 2) Avec variantes typographiques (typosquatting) + enrichissement WHOIS
+python modules/secteur.py "abricot" out_abricot.csv --with-typos --whois
+
+# 3) Couvrir une période plus large (depuis le 1er janvier 2025)
+python modules/secteur.py "tétard" out_tetard.csv --whois --since 2025-01-01
+
+# 4) Adoucir le rate limit WHOIS (moins de parallélisme + délai)
+python modules/secteur.py "banque" out_banque.csv --whois --whois-workers 3 --whois-delay 0.5
+
+⚙️ Options
+
+--with-typos
+Inclut les variantes typographiques (typosquatting) dans Brand Alert.
+Coûte plus de crédits mais augmente la couverture.
+
+--whois
+Active l’enrichissement via Whois API (ajoute la colonne organisation).
+Coûte des crédits Whois.
+
+--since YYYY-MM-DD
+Date de début de recherche pour Brand Alert (par défaut : hier en UTC).
+Utile pour élargir la fenêtre de résultats.
+
+--preview
+Déconseillé ici : Brand Alert en mode preview ne renvoie pas la liste (juste un comptage).
+Le CSV sera donc vide.
+
+--whois-workers N (défaut 6)
+Nombre de requêtes Whois en parallèle.
+
+--whois-delay S (défaut 0.0)
+Délai (secondes) entre la soumission des tâches Whois (adoucir le rate-limit).
+
+📄 Format de sortie
+
+CSV avec colonnes :
+
+mot_cle : le mot-clé fourni
+
+domaine : example.com, truc.fr, etc. (normalisé en second-niveau)
+
+organisation : extraite du Whois (si --whois), sinon vide
+
+Exemple
+mot_cle,domaine,organisation
+finance,example-finance.com,Example Finance Ltd
+finance,banque-toto.fr,Banque Toto SA
+finance,credit-xyz.eu,
+
+
+Le fichier est trié par organisation, puis domaine, pour “regrouper” visuellement.
+
+🔎 Détails techniques
+
+Brand Alert v2 :
+
+Endpoint JSON, mode purchase pour obtenir la liste.
+
+Le script n’envoie qu’un seul terme (le mot-clé tel quel).
+
+Fenêtre par défaut : depuis hier (UTC) — réglable via --since.
+
+Whois API (option --whois) :
+Extraction de l’organisation dans l’ordre :
+
+WhoisRecord.registrant.organization
+
+WhoisRecord.registrant.name
+
+WhoisRecord.registryData.registrant.organization
+
+WhoisRecord.registryData.registrant.name
+Si aucune info disponible (données privées, indisponibles), la cellule reste vide.
+
+🧪 Codes de retour
+
+0 : succès (CSV produit)
+
+1 : erreur Brand Alert (CSV vide tout de même produit)
+
+2 : clé API absente (WHOISXMLAPI_KEY non définie)
+
+🛠️ Dépannage
+
+CSV vide alors que tu t’attends à des résultats
+
+Vérifie que tu n’as pas mis --preview.
+
+Essaie d’élargir la fenêtre (--since 2025-01-01).
+
+Teste un autre mot-clé plus large.
+
+Vérifie tes crédits Brand Alert.
+
+Organisation vide
+
+Normal si les données Whois sont privées/masquées.
+
+Réessaie plus tard, ou sans preferFresh (le code l’active pour des données récentes).
+
+Rate-limit / Timeout
+
+Réduis --whois-workers et/ou ajoute --whois-delay 0.5.
+
+🧩 Intégration avec main.py (optionnel)
+
+Si tu as un main.py orchestrateur, expose une action secteur qui appelle modules.secteur.run_cli() ou importe la/les fonctions de récupération et d’export pour les réutiliser dans un pipeline plus large.
+
+✅ Bonnes pratiques
+
+Lance d’abord sans --whois pour valider le volume (économie de crédits).
+
+Ajoute --whois uniquement lorsque tu as besoin d’identifier/ regrouper les propriétaires.
+
+Versionne le code, pas la clé. Utilise .env/variables d’environnement.
+
+Si tu veux, je peux te fournir une petite cible Makefile ou un script PowerShell/Bash pour enchaîner : export de clé → exécution → ouverture automatique du CSV.
